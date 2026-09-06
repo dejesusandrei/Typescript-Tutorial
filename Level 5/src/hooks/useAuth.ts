@@ -1,32 +1,78 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useReducer } from "react";
 import { authService } from "../service/authService";
-import type { User } from "../schema/userSchema";
+import type { AuthState, AuthAction } from '../types/AuthState'
 import { getErrorMessage } from "../util/getErrorMessage";
 
+
+const initialState: AuthState = {
+  user: null,
+  isLoading: false,
+  error: null,
+};
+
+function authReducer(
+  state: AuthState,
+  action: AuthAction
+): AuthState {
+  switch(action.type) {
+    case "AUTH_START":
+      return{
+        ...state,
+        isLoading: true,
+        error: null
+      };
+    case "AUTH_SUCCESS":
+      return {
+        user: action.payload,
+        isLoading: false,
+        error: null,
+      };
+
+    case "AUTH_ERROR":
+      return {
+        user: null,
+        isLoading: false,
+        error: action.payload,
+      };
+
+    case "LOGOUT":
+      return initialState;
+
+    default:
+      return state;
+  }
+}
+
 export function useAuth() {
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+
+  const [state, dispatch] = useReducer(
+    authReducer,
+    initialState
+  );
 
   const getCurrentUser = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
+    dispatch({ type: "AUTH_START" });
     
     try {
       const result = await authService.getCurrentUser();
       if(!result.success){
-        setUser(null);
-        setError(result.error.message);
+        dispatch({
+          type: "AUTH_ERROR",
+          payload: result.error.message
+        });
         return;
       }
 
       const { data: authUser } = result;
-      setUser(authUser);
+      dispatch({
+        type: "AUTH_SUCCESS",
+        payload: authUser,
+      });
     } catch (error) {
-      setUser(null);
-      setError(getErrorMessage(error));
-    }finally{
-      setIsLoading(false);
+      dispatch({
+        type: "AUTH_ERROR",
+        payload: getErrorMessage(error),
+      });
     }
   }, []);
 
@@ -41,9 +87,7 @@ export function useAuth() {
   }, [getCurrentUser]);
 
   return {
-    user,
-    isLoading,
-    error,
+    ...state,
     getCurrentUser,
   };
 }
