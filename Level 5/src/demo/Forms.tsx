@@ -1,9 +1,17 @@
 import React, { useState } from "react";
+import { email, z } from 'zod'
 
 type LoginFormProps = {
   email: string;
   password: string;
 };
+
+const LoginFormSchema = z.object({
+  email: z.string().email("Please enter a valid email"),
+  password: z.string().min(8, "Password must be at least 8 characters"),
+});
+
+type Login = z.infer<typeof LoginFormSchema>;
 
 export default function LoginForm() {
   const [form, setForm] = useState<LoginFormProps>({
@@ -20,7 +28,14 @@ export default function LoginForm() {
 
   const handleLogin = (e: React.SubmitEvent<HTMLFormElement>) =>{
     e.preventDefault();
-    console.log(form);
+    const result = LoginFormSchema.safeParse(form);
+
+    if (!result.success) {
+      console.log(result.error.message);
+      return;
+    }
+
+    console.log("Valid form:", result.data);
 
     setForm({email: "", password: ""});
   }
