@@ -1,111 +1,135 @@
-import { useCallback, useEffect, useState } from "react";
-import type { CreateTaskRequest, TaskFilters, UpdateTaskRequest } from "../schema/taskSchema";
-import type { Task } from "../types/Task";
-import type { Pagination } from "../schema/paginationSchema";
+import { useState } from "react";
+import {
+  useMutation, // Used when you want to change data on the server. POST/ PATCH/ DELETE
+  useQuery, // Used when you want to GET/read data.
+  useQueryClient, // This gives you access to TanStack Query's cache manager.
+  //"Hey TanStack Query, the tasks might have changed. Please consider the cached tasks outdated and fetch them again."
+} from "@tanstack/react-query";
+
+import type {
+  CreateTaskRequest,
+  TaskFilters,
+  UpdateTaskRequest,
+} from "../schema/taskSchema";
+
 import { taskService } from "../service/taskService";
 import { getErrorMessage } from "../util/getErrorMessage";
 
-
-export const useTasks = (initialPage = 1, initialLimit = 10, initialFilters?: TaskFilters) => {
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [pagination, setPagination] = useState<Pagination | null>(null);
+export const useTasks = (
+  initialPage = 1,
+  initialLimit = 10,
+  initialFilters?: TaskFilters
+) => {
+  // =========================
+  // Client/UI State
+  // =========================
   const [page, setPage] = useState(initialPage);
   const [limit, setLimit] = useState(initialLimit);
-  const [filters, setFilters] = useState<TaskFilters | undefined>(initialFilters);
+  const [filters, setFilters] = useState<TaskFilters | undefined>(
+    initialFilters
+  );
 
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
-  const fetchTasks = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    
-    try {
-      const result = await taskService.getTasks(page, limit, filters);
+  // =========================
+  // Query: Get Tasks
+  // =========================
+  // useQuery = "TanStack Query, I want you to manage this data coming from the server."
+  const tasksQuery = useQuery({
+    queryKey: ["tasks", page, limit, filters],
+    queryFn: async () => {
+      const result = await taskService.getTasks(
+        page,
+        limit,
+        filters
+      );
       if (!result.success) {
-        setError(result.error.message);
-      } else {
-        const { data: taskList, pagination: pageInfo } = result.data;
-        setTasks(taskList);
-        setPagination(pageInfo);
+        throw new Error(result.error.message);
       }
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setIsLoading(false);
-    }
-  }, [page, limit, filters]);
+      return result.data;
+    },
+  });
 
-  useEffect(() => {
-    let isMounted = true;
-    queueMicrotask(() => {
-      if (isMounted) {fetchTasks();}
-    });
-    return () => {
-      isMounted = false;
-    };
-  }, [fetchTasks]);
+  // =========================
+  // Mutation: Create Task
+  // =========================
 
-  // Mutation: Create Task (With Local UI Update for Mock APIs)
-  const createTask = async (data: CreateTaskRequest) => {
-    setIsLoading(true);
-    try {
+  const createTaskMutation = useMutation({
+    mutationFn: async (data: CreateTaskRequest) => {
       const result = await taskService.createTask(data);
-
-      if (result.success) {
-        const task: Task = {
-          ...result.data,
-          id: crypto.randomUUID(),
-          completed: false,
-          createdAt: new Date().toISOString(),
-        };
-
-        setTasks((prev) => [task, ...prev]);
-        return { success: true, task };
-      } else {
-        return { success: false, error: result.error.message };
+      if (!result.success) {
+        throw new Error(result.error.message);
       }
-    } catch (err) {
-      return { success: false, error: getErrorMessage(err) };
-    } finally {
-      setIsLoading(false);
-    }
-  };
+      return result.data;
+    },
+    onSuccess: () => {
+      // "The tasks data may now be outdated. TanStack Query, check it again."
+      queryClient.invalidateQueries({
+        queryKey: ["tasks"],
+      });
+    },
+  });
 
+  // =========================
   // Mutation: Update Task
-  const updateTask = async (id: string, data: UpdateTaskRequest) => {
-    try {
-      const result = await taskService.updateTask(id, data);
+  // =========================
 
-      if (result.success) {
-        setTasks((prev) =>
-          prev.map((task) => (task.id === id ? { ...task, ...result.data } : task))
-        );
-        return { success: true };
-      } else {
-        return { success: false, error: result.error.message };
+  const updateTaskMutation = useMutation({
+    mutationFn: async ({
+      id,
+      data,
+    }: {
+      id: string;
+      data: UpdateTaskRequest;
+    }) => {
+      const result = await taskService.updateTask(id, data);
+      if (!result.success) {
+        throw new Error(result.error.message);
       }
-    } catch (err) {
-      return { success: false, error: getErrorMessage(err) };
-    }
-  };
+      return result.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["tasks"],
+      });
+    },
+  });
+
+  // =========================
+  // Return
+  // =========================
 
   return {
-    tasks,
-    pagination,
+    // Query data
+    tasks: tasksQuery.data?.data ?? [],
+    pagination: tasksQuery.data?.pagination ?? null,
+
+    // Filters / pagination state
     page,
     limit,
     filters,
-    isLoading,
-    error,
 
     setPage,
     setLimit,
     setFilters,
 
-    refetch: fetchTasks,
-    createTask,
-    updateTask,
-  };
+    // Query state
+    isLoading: tasksQuery.isLoading,
+    error: tasksQuery.error?.message ?? null,
 
+    // Refetch
+    refetch: tasksQuery.refetch,
+
+    // Mutations
+    createTask: createTaskMutation.mutateAsync,
+
+    updateTask: (
+      id: string,
+      data: UpdateTaskRequest
+    ) => updateTaskMutation.mutateAsync({ id, data }),
+
+    // Optional mutation states
+    isCreating: createTaskMutation.isPending,
+    isUpdating: updateTaskMutation.isPending,
+  };
 };
