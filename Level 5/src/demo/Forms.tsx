@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { email, z } from 'zod'
+import React, { useState, memo } from "react";
+import { z } from "zod";
 
 type LoginFormProps = {
   email: string;
@@ -13,11 +13,14 @@ const LoginFormSchema = z.object({
 
 type Login = z.infer<typeof LoginFormSchema>;
 
-export default function LoginForm() {
+const LoginForm = memo(() => {
   const [form, setForm] = useState<LoginFormProps>({
     email: "",
     password: "",
   });
+
+  const [count, setCount] = useState(0);
+  console.log("Form Rendered");
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setForm({
@@ -61,6 +64,12 @@ export default function LoginForm() {
       <button type="submit">
         Login
       </button>
+
+      <button type="button" onClick={() => setCount((c) => c + 1)}>
+        Count: {count}
+      </button>
     </form>
   );
-}
+});
+
+export default LoginForm;
